@@ -1,7 +1,10 @@
-const $ = s => document.querySelector(s), audio = $('#audio');
-let db, songs = [], lists = [], results = [], tab = 'library', openList = null;
-let queue = [], pos = -1, url = null, shuffle = false, repeat = false;
+const SB_URL = 'https://fuuhllcjrkdlrfmecidq.supabase.co';
+const SB_KEY = 'sb_publishable_GwlolBDZPq4KQO8ZnQXP3w_G54tNR0D';
 const CLIENT_ID = '79f05be5';
+
+const $ = s => document.querySelector(s), audio = $('#audio');
+let db, sb, uid = '', songs = [], lists = [], results = [], tab = 'library', openList = null;
+let queue = [], pos = -1, url = null, shuffle = false, repeat = false;
 
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, mode = 'readonly') => db.transaction(name, mode).objectStore(name);
@@ -16,16 +19,107 @@ function el(tag, text, onclick, cls) {
   return e;
 }
 
-async function init() {
-  const r = indexedDB.open('plattenfach', 1);
+/* ---------- Anmeldung ---------- */
+function loadLib() {
+  return new Promise(ok => {
+    const s = el('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
+    s.onload = () => { sb = supabase.createClient(SB_URL, SB_KEY); ok(); };
+    s.onerror = ok;
+    document.head.append(s);
+  });
+}
+
+function loginScreen() {
+  const box = el('div'), title = el('h1', 'Plattenfach'), msg = el('p');
+  box.style.cssText = 'position:fixed;inset:0;z-index:9;background:#0d0b12;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:28px;overflow:auto';
+  const field = (type, label) => {
+    const i = el('input'); i.type = type; i.placeholder = label; i.autocapitalize = 'off';
+    i.style.cssText = 'height:48px;border-radius:14px;border:1px solid #fff2;background:#ffffff12;padding:0 16px;font-size:16px';
+    return i;
+  };
+  const mail = field('email', 'E-Mail'), pass = field('password', 'Passwort (mind. 6 Zeichen)'), code = field('password', 'Einladungscode (nur zum Registrieren)');
+  const run = async register => {
+    if (!sb) return msg.textContent = 'Keine Verbindung. Bitte Seite neu laden.';
+    msg.textContent = 'Bitte warten …';
+    const cred = { email: mail.value.trim(), password: pass.value };
+    const { data, error } = register
+      ? await sb.auth.signUp({ ...cred, options: { data: { code: code.value.trim() } } })
+      : await sb.auth.signInWithPassword(cred);
+    if (error || !data.session) return msg.textContent = register ? 'Registrierung abgelehnt. Prüfe Code, E-Mail und Passwort.' : 'E-Mail oder Passwort ist falsch.';
+    localStorage.setItem('uid', data.session.user.id);
+    location.reload();
+  };
+  const login = el('button', 'Anmelden', () => run(false)), reg = el('button', 'Neues Konto erstellen', () => run(true));
+  login.style.cssText = 'height:48px;border-radius:24px;background:#ff5478;font-weight:700';
+  reg.style.cssText = 'height:44px';
+  box.append(title, mail, pass, login, code, reg, msg);
+  document.body.append(box);
+}
+
+async function logout() {
+  if (!confirm('Abmelden?')) return;
+  await sb?.auth.signOut();
+  localStorage.removeItem('uid');
+  location.reload();
+}
+
+/* ---------- Daten ---------- */
+async function openDb(name) {
+  const r = indexedDB.open(name, 1);
   r.onupgradeneeded = () => ['songs', 'lists'].forEach(n => r.result.createObjectStore(n, { keyPath: 'id' }));
-  db = await req(r);
+  return req(r);
+}
+
+async function saveList(l) {
+  l.dirty = !!SB_URL;
+  if (sb) {
+    const { error } = await sb.from('playlists').upsert({ id: l.id, name: l.name, songs: l.songs });
+    l.dirty = !!error;
+  }
+  await save('lists', l);
+}
+
+async function syncLists() {
+  if (!sb) return;
+  for (const l of lists.filter(l => l.dirty)) await saveList(l);
+  if (lists.some(l => l.dirty)) return;
+  const { data, error } = await sb.from('playlists').select('id,name,songs');
+  if (error) return;
+  await req(store('lists', 'readwrite').clear());
+  for (const l of data) await save('lists', l);
+  lists = data;
+}
+
+async function init() {
+  if (SB_URL) {
+    await loadLib();
+    uid = localStorage.getItem('uid') || '';
+    if (sb && navigator.onLine) {
+      const { data } = await sb.auth.getSession();
+      uid = data.session?.user.id || '';
+    }
+    if (!uid) return loginScreen();
+  }
+  db = await openDb(uid ? 'plattenfach-' + uid : 'plattenfach');
+  if (uid && !localStorage.getItem('moved')) {
+    // Bisher gespeicherte Songs ins erste Konto übernehmen
+    const main = db;
+    db = await openDb('plattenfach');
+    const old = await req(store('songs').getAll());
+    db = main;
+    for (const s of old) await save('songs', s);
+    localStorage.setItem('moved', '1');
+  }
   songs = await req(store('songs').getAll());
   lists = await req(store('lists').getAll());
   navigator.storage?.persist?.();
   render();
+  await syncLists();
+  if (tab === 'lists') render();
 }
 
+/* ---------- Oberfläche ---------- */
 function row(song, from, buttons) {
   const li = el('li');
   const pic = song.image ? el('img') : el('div', '', null, 'noimg');
@@ -58,6 +152,7 @@ function render() {
     pick.type = 'file'; pick.accept = 'audio/*,.mp3,.m4a'; pick.multiple = true; pick.hidden = true;
     pick.onchange = () => importFiles(pick.files);
     tools.append(el('button', 'Dateien importieren', () => pick.click()), pick);
+    if (uid) tools.append(el('button', 'Abmelden', logout));
     const shown = songs.filter(s => (s.title + s.artist).toLowerCase().includes(q));
     shown.forEach(s => list.append(row(s, shown, [el('button', '+', () => addToList(s)), el('button', '✕', () => remove(s))])));
     if (!songs.length) say('Noch keine Songs. Importiere Dateien oder speichere welche über die Suche.');
@@ -66,13 +161,17 @@ function render() {
     tools.append(el('button', 'Alle Playlists', () => { openList = null; render(); }),
       el('button', 'Playlist löschen', async () => {
         if (!confirm('Playlist löschen?')) return;
+        if (SB_URL) {
+          const res = sb && await sb.from('playlists').delete().eq('id', openList.id);
+          if (!res || res.error) return say('Löschen geht nur mit Internet.');
+        }
         await req(store('lists', 'readwrite').delete(openList.id));
         lists = lists.filter(l => l !== openList); openList = null; render();
       }));
     inList.forEach(s => list.append(row(s, inList, [el('button', 'Entfernen', async () => {
-      openList.songs = openList.songs.filter(id => id !== s.id); await save('lists', openList); render();
+      openList.songs = openList.songs.filter(id => id !== s.id); await saveList(openList); render();
     })])));
-    if (!inList.length) say('Leer. Füge Songs unter „Meine Musik“ mit + hinzu.');
+    if (!inList.length) say('Keine Songs auf diesem Gerät. Füge welche unter „Meine Musik“ mit + hinzu.');
   } else {
     tools.append(el('button', 'Neue Playlist', async () => { if (await newList()) render(); }));
     lists.forEach(l => { const li = el('li'); li.append(el('button', `${l.name} (${l.songs.length})`, () => { openList = l; render(); }, 'info')); list.append(li); });
@@ -84,7 +183,7 @@ async function newList() {
   const name = prompt('Name der Playlist');
   if (!name) return null;
   const l = { id: crypto.randomUUID(), name, songs: [] };
-  await save('lists', l); lists.push(l);
+  await saveList(l); lists.push(l);
   return l;
 }
 
@@ -95,10 +194,11 @@ async function addToList(s) {
   const l = n === '0' ? await newList() : lists[n - 1];
   if (!l) return;
   if (!l.songs.includes(s.id)) l.songs.push(s.id);
-  await save('lists', l);
+  await saveList(l);
   say(`Zu „${l.name}“ hinzugefügt.`);
 }
 
+/* ---------- Suche und Songs ---------- */
 async function search() {
   say('Suche läuft …');
   const p = new URLSearchParams({ client_id: CLIENT_ID, format: 'json', limit: 50, search: $('#q').value, include: 'licenses', audioformat: 'mp32' });
@@ -148,10 +248,10 @@ async function remove(s) {
   if (!confirm(`„${s.title}“ löschen?`)) return;
   await req(store('songs', 'readwrite').delete(s.id));
   songs = songs.filter(x => x !== s);
-  for (const l of lists) { l.songs = l.songs.filter(id => id !== s.id); await save('lists', l); }
   render();
 }
 
+/* ---------- Player ---------- */
 function start(from, song) { queue = [...from]; pos = queue.indexOf(song); play(); }
 
 function play() {
@@ -171,6 +271,15 @@ function step(d) {
   else pos = (pos + d + queue.length) % queue.length;
   play();
 }
+
+function skip(seconds) {
+  if (audio.duration) audio.currentTime = Math.min(audio.duration, Math.max(0, audio.currentTime + seconds));
+}
+[[-10, '−10 s', 1], [10, '+10 s', 5]].forEach(([sec, label, col]) => {
+  const b = el('button', label, () => skip(sec));
+  b.style.cssText = `grid-area:3/${col};font-size:.7rem;font-weight:700;white-space:nowrap`;
+  $('#controls').append(b);
+});
 
 $('#play').onclick = () => { if (!queue.length) { if (songs.length) start(songs, songs[0]); } else audio.paused ? audio.play() : audio.pause(); };
 $('#next').onclick = () => step(1);
