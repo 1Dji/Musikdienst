@@ -1,0 +1,29 @@
+:root{--bg:#1d1533;--card:#2a2048;--text:#f3eefc;--muted:#ada3c9;--accent:#ffb627}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif;color-scheme:dark;padding-bottom:230px}
+header,main{max-width:720px;margin:auto;padding:16px}
+header{padding-top:calc(16px + env(safe-area-inset-top))}
+h1{font:800 2.6rem/1 'Bricolage Grotesque',system-ui,sans-serif;letter-spacing:-.03em;margin-bottom:16px}
+button,input{font:inherit;color:inherit}
+button{background:var(--card);border:0;border-radius:8px;padding:9px 14px;cursor:pointer}
+button.on{background:var(--accent);color:var(--bg);font-weight:700}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav,#tools,form,#controls{display:flex;gap:8px;flex-wrap:wrap}
+#q{flex:1;min-width:0;background:var(--card);border:0;border-radius:8px;padding:12px}
+#status{color:var(--muted);margin:12px 0}
+ul{list-style:none;padding:0}
+li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--card)}
+li img,.noimg{width:52px;height:52px;border-radius:4px;background:var(--card);flex:none;object-fit:cover}
+.info{flex:1;min-width:0;cursor:pointer;background:none;text-align:left;padding:0}
+.info b,.info span,#now b,#now span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.info span,#now span,li a{color:var(--muted);font-size:.85rem}
+footer{position:fixed;inset:auto 0 0;background:var(--card);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:grid;grid-template-columns:64px 1fr;gap:8px 14px;align-items:center}
+#disc{width:64px;height:64px;border-radius:50%;background:radial-gradient(circle,var(--bg) 4px,var(--accent) 5px 13px,#000 14px,#000 18px,#333 19px,#000 21px,#000 25px,#333 26px,#000 28px);animation:spin 2s linear infinite paused}
+.playing #disc{animation-play-state:running}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#disc{animation:none}}
+#now{min-width:0}
+#seek,#controls{grid-column:1/-1;justify-content:center}
+#seek{width:100%;accent-color:var(--accent)}
+#controls button{background:var(--bg)}
+#controls button.on{background:var(--accent)}
