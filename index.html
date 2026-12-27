@@ -671,35 +671,62 @@ ytHost.style.height = '200px';
 ytClose.textContent = 'Schließen';
 
 /* ---------- Lieder in langen Videos (Kapitel) ---------- */
-let chapters = [];
+let chapters = [], target = -1, targetAt = 0;
 const seconds = t => t.split(':').reduce((a, n) => a * 60 + +n, 0);
+const clean = t => t.replace(/<[^>]*>/g, '').replace(/^\s*\d{1,3}\s*[.)]\s+/, '').replace(/^[\s\-–—|.:()\[\]]+|[\s\-–—|:(\[]+$/g, '').trim();
+function tracklist(text) {
+  const list = text.split(/\n|<br\s*\/?>/).flatMap(line => {
+    const plain = line.replace(/<[^>]*>/g, '');
+    const m = plain.match(/(?:\d{1,2}:)?\d{1,2}:\d{2}/);
+    return m ? [{ t: seconds(m[0]), name: clean(plain.replace(m[0], '')) }] : [];
+  }).sort((a, b) => a.t - b.t).filter((c, i, all) => !i || c.t - all[i - 1].t > 10);
+  return list.length >= 3 ? list : [];
+}
 async function loadChapters(id) {
-  chapters = [];
+  chapters = []; target = -1;
+  const api = 'https://www.googleapis.com/youtube/v3/';
   try {
-    const d = await json(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${YT_KEY}`);
-    const found = d.items[0].snippet.description.split('\n').flatMap(line => {
-      const m = line.match(/(?:\d{1,2}:)?\d{1,2}:\d{2}/);
-      return m ? [{ t: seconds(m[0]), name: line.replace(m[0], '').replace(/^[\s\-–—|.:()\[\]]+|[\s\-–—|:(\[]+$/g, '') }] : [];
-    }).sort((a, b) => a.t - b.t);
-    if (queue[pos]?.yt === id && found.length >= 3) chapters = found;
+    const d = await json(`${api}videos?part=snippet&id=${id}&key=${YT_KEY}`);
+    let found = tracklist(d.items[0].snippet.description);
+    if (!found.length) {
+      // Titelliste steht oft in einem Kommentar
+      const c = await json(`${api}commentThreads?part=snippet&videoId=${id}&order=relevance&maxResults=50&key=${YT_KEY}`);
+      found = (c.items || []).map(x => tracklist(x.snippet.topLevelComment.snippet.textDisplay))
+        .sort((a, b) => b.length - a.length)[0] || [];
+    }
+    if (queue[pos]?.yt !== id) return;
+    chapters = found;
+    say(found.length ? `${found.length} Lieder im Video erkannt.` : 'Keine Titelliste: ⏭ springt 3 Minuten weiter.');
   } catch (e) {}
 }
-const chapterNow = () => chapters.findLastIndex(c => c.t <= yt.getCurrentTime() + 1);
+// Kurz nach einem Sprung gilt das Ziel, damit schnelles Tippen weiterzählt
+const chapterNow = () => Date.now() - targetAt < 1500 && target >= 0 ? target : chapters.findLastIndex(c => c.t <= yt.getCurrentTime() + 1);
+function goChapter(i) {
+  target = i; targetAt = Date.now();
+  yt.seekTo(chapters[i].t, true); yt.playVideo();
+  $('#artist').textContent = `${i + 1}/${chapters.length} · ${chapters[i].name}`;
+}
 function chapterSkip(d) {
   if (!ytOn) return d < 0 && audio.currentTime > 3 ? audio.currentTime = 0 : step(d);
-  if (!chapters.length) return d < 0 && yt.getCurrentTime() > 3 ? yt.seekTo(0, true) : step(d);
+  const now = yt.getCurrentTime(), length = yt.getDuration();
+  if (!chapters.length) {
+    if (length < 480) return d < 0 && now > 3 ? yt.seekTo(0, true) : step(d);
+    const to = now + d * 180;
+    if (to >= length || (d < 0 && now < 5)) return step(d);
+    return yt.seekTo(Math.max(0, to), true);
+  }
   let i = chapterNow();
-  if (d < 0 && i >= 0 && yt.getCurrentTime() - chapters[i].t > 3) return yt.seekTo(chapters[i].t, true);
+  if (d < 0 && i >= 0 && Date.now() - targetAt > 1500 && now - chapters[i].t > 4) return goChapter(i);
   i += d;
   if (i < 0 || i >= chapters.length) return step(d);
-  yt.seekTo(chapters[i].t, true);
+  goChapter(i);
 }
 $('#next').onclick = () => chapterSkip(1);
 $('#prev').onclick = () => chapterSkip(-1);
 setInterval(() => {
   if (!ytOn || !ytReady || !chapters.length) return;
-  const c = chapters[chapterNow()];
-  if (c?.name) $('#artist').textContent = c.name;
+  const i = chapterNow();
+  if (i >= 0) $('#artist').textContent = `${i + 1}/${chapters.length} · ${chapters[i].name}`;
 }, 1000);
 
 /* ---------- Umschalten beim Sperren ---------- */
