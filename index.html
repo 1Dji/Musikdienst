@@ -669,10 +669,73 @@ ytBox.style.left = 'auto';
 ytBox.style.width = '202px';
 ytHost.style.height = '200px';
 ytClose.textContent = 'Schließen';
+
+/* ---------- Lieder in langen Videos (Kapitel) ---------- */
+let chapters = [];
+const seconds = t => t.split(':').reduce((a, n) => a * 60 + +n, 0);
+async function loadChapters(id) {
+  chapters = [];
+  try {
+    const d = await json(`https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${YT_KEY}`);
+    const found = d.items[0].snippet.description.split('\n').flatMap(line => {
+      const m = line.match(/(?:\d{1,2}:)?\d{1,2}:\d{2}/);
+      return m ? [{ t: seconds(m[0]), name: line.replace(m[0], '').replace(/^[\s\-–—|.:()\[\]]+|[\s\-–—|:(\[]+$/g, '') }] : [];
+    }).sort((a, b) => a.t - b.t);
+    if (queue[pos]?.yt === id && found.length >= 3) chapters = found;
+  } catch (e) {}
+}
+const chapterNow = () => chapters.findLastIndex(c => c.t <= yt.getCurrentTime() + 1);
+function chapterSkip(d) {
+  if (!ytOn) return d < 0 && audio.currentTime > 3 ? audio.currentTime = 0 : step(d);
+  if (!chapters.length) return d < 0 && yt.getCurrentTime() > 3 ? yt.seekTo(0, true) : step(d);
+  let i = chapterNow();
+  if (d < 0 && i >= 0 && yt.getCurrentTime() - chapters[i].t > 3) return yt.seekTo(chapters[i].t, true);
+  i += d;
+  if (i < 0 || i >= chapters.length) return step(d);
+  yt.seekTo(chapters[i].t, true);
+}
+$('#next').onclick = () => chapterSkip(1);
+$('#prev').onclick = () => chapterSkip(-1);
+setInterval(() => {
+  if (!ytOn || !ytReady || !chapters.length) return;
+  const c = chapters[chapterNow()];
+  if (c?.name) $('#artist').textContent = c.name;
+}, 1000);
+
+/* ---------- Umschalten beim Sperren ---------- */
+let fallback = [], wasPlaying = 0;
+setInterval(() => { if (ytOn && ytReady && yt.getPlayerState() === 1) wasPlaying = Date.now(); }, 300);
+
+const playOld = play;
+play = function () {
+  playOld();
+  const s = queue[pos];
+  chapters = [];
+  if (!s?.yt) return;
+  loadChapters(s.yt);
+  const saved = songs.filter(x => x.blob);
+  fallback = saved.length ? saved : [...queue, ...results].filter(x => !x.yt && x.stream);
+  if (!fallback.length) return;
+  // Ersatzsong schon beim Antippen bereitlegen, damit das Handy ihn später eher startet
+  const f = fallback[0];
+  if (url) URL.revokeObjectURL(url);
+  url = f.blob ? URL.createObjectURL(f.blob) : null;
+  audio.src = url || f.stream;
+  audio.muted = true;
+  audio.play().then(() => { if (ytOn) audio.pause(); audio.muted = false; }).catch(() => audio.muted = false);
+};
+
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || !ytOn || !document.body.classList.contains('playing')) return;
-  const list = songs.length ? [...songs] : queue.filter(s => !s.yt && s.stream);
-  if (list.length) start(list, list[Math.floor(Math.random() * list.length)]);
+  if (!document.hidden || !ytOn || !fallback.length || Date.now() - wasPlaying > 1500) return;
+  queue = [...fallback]; pos = 0;
+  const f = queue[0];
+  stopYt();
+  audio.muted = false;
+  audio.play().catch(() => {});
+  $('#title').textContent = f.title;
+  $('#artist').textContent = f.artist;
+  $('#disc').style.backgroundImage = f.image ? `url("${f.image}")` : '';
+  updateLockScreen();
 });
 </script>
 <script>
