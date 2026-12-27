@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Plattenfach</title>
-<meta name="theme-color" content="#1d1533">
+<meta name="theme-color" content="#120d20">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -20,24 +20,27 @@
   </nav>
 </header>
 <main>
-  <form id="searchForm"><input id="q" type="search" placeholder="Titel, Künstler oder Stil" aria-label="Suche"><button>Suchen</button></form>
+  <form id="searchForm"><input id="q" type="search" enterkeyhint="search" placeholder="Titel, Künstler oder Stil" aria-label="Suche"><button>Suchen</button></form>
   <div id="tools"></div>
   <p id="status" role="status"></p>
   <ul id="list"></ul>
 </main>
 <footer>
   <div id="disc"></div>
-  <div id="now"><b id="title">Noch nichts ausgewählt</b><span id="artist"></span></div>
+  <div id="now"><b id="title">Noch nichts ausgewählt</b><span id="artist">Wähle einen Song</span></div>
   <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
   <div id="controls">
-    <button id="shuffle">Zufall</button>
-    <button id="prev" aria-label="Zurück">⏮</button>
+    <button id="shuffle" aria-label="Zufall"><svg viewBox="0 0 24 24"><path d="M3 7h3c5 0 7 10 12 10h3M3 17h3c5 0 7-10 12-10h3M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
+    <button id="prev" aria-label="Zurück"><svg class="solid" viewBox="0 0 24 24"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
     <button id="play" aria-label="Abspielen">▶</button>
-    <button id="next" aria-label="Weiter">⏭</button>
-    <button id="repeat">Wiederholen</button>
+    <button id="next" aria-label="Weiter"><svg class="solid" viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+    <button id="repeat" aria-label="Wiederholen"><svg viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 013-3h13M17 3l3 3-3 3M20 12v3a3 3 0 01-3 3H4M7 21l-3-3 3-3"/></svg></button>
   </div>
 </footer>
 <audio id="audio" preload="metadata"></audio>
 <script src="app.js"></script>
+<script>
+audio.addEventListener('timeupdate', () => document.querySelector('#seek').style.setProperty('--p', (audio.currentTime / audio.duration * 100 || 0) + '%'));
+</script>
 </body>
 </html>
