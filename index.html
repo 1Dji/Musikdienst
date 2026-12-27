@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Plattenfach</title>
+<meta name="theme-color" content="#1d1533">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Plattenfach</h1>
+  <nav>
+    <button data-tab="search">Suche</button>
+    <button data-tab="library">Meine Musik</button>
+    <button data-tab="lists">Playlists</button>
+  </nav>
+</header>
+<main>
+  <form id="searchForm"><input id="q" type="search" placeholder="Titel, Künstler oder Stil" aria-label="Suche"><button>Suchen</button></form>
+  <div id="tools"></div>
+  <p id="status" role="status"></p>
+  <ul id="list"></ul>
+</main>
+<footer>
+  <div id="disc"></div>
+  <div id="now"><b id="title">Noch nichts ausgewählt</b><span id="artist"></span></div>
+  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+  <div id="controls">
+    <button id="shuffle">Zufall</button>
+    <button id="prev" aria-label="Zurück">⏮</button>
+    <button id="play" aria-label="Abspielen">▶</button>
+    <button id="next" aria-label="Weiter">⏭</button>
+    <button id="repeat">Wiederholen</button>
+  </div>
+</footer>
+<audio id="audio" preload="metadata"></audio>
+<script src="app.js"></script>
+</body>
+</html>
