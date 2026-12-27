@@ -1,6 +1,7 @@
 const $ = s => document.querySelector(s), audio = $('#audio');
 let db, songs = [], lists = [], results = [], tab = 'library', openList = null;
 let queue = [], pos = -1, url = null, shuffle = false, repeat = false;
+const CLIENT_ID = '79f05be5';
 
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const store = (name, mode = 'readonly') => db.transaction(name, mode).objectStore(name);
@@ -32,7 +33,7 @@ function row(song, from, buttons) {
   const info = el('button', '', () => start(from, song), 'info');
   info.append(el('b', song.title), el('span', song.artist));
   li.append(pic, info);
-  if (song.license) { const a = el('a', 'Lizenz'); a.href = song.license; a.target = '_blank'; a.rel = 'noopener'; li.append(a); }
+  if (song.license) { const a = el('a', 'CC'); a.href = song.license; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Lizenz'; li.append(a); }
   li.append(...buttons);
   return li;
 }
@@ -45,7 +46,6 @@ function render() {
   const q = $('#q').value.trim().toLowerCase();
 
   if (tab === 'search') {
-    tools.append(el('button', 'Client ID eingeben', setId));
     results.forEach(s => {
       const have = songs.some(x => x.id === s.id);
       const b = el('button', have ? 'Gespeichert' : s.download ? 'Speichern' : 'Nur anhören', () => download(s, b));
@@ -99,16 +99,9 @@ async function addToList(s) {
   say(`Zu „${l.name}“ hinzugefügt.`);
 }
 
-function setId() {
-  const id = prompt('Jamendo Client ID', localStorage.getItem('jamendoId') || '');
-  if (id !== null) localStorage.setItem('jamendoId', id.trim());
-}
-
 async function search() {
-  const id = localStorage.getItem('jamendoId');
-  if (!id) return say('Tippe zuerst auf „Client ID eingeben“.');
   say('Suche läuft …');
-  const p = new URLSearchParams({ client_id: id, format: 'json', limit: 50, search: $('#q').value, include: 'licenses', audioformat: 'mp32' });
+  const p = new URLSearchParams({ client_id: CLIENT_ID, format: 'json', limit: 50, search: $('#q').value, include: 'licenses', audioformat: 'mp32' });
   try {
     const data = await (await fetch('https://api.jamendo.com/v3.0/tracks/?' + p)).json();
     if (data.headers.status !== 'success') throw new Error(data.headers.error_message);
