@@ -753,6 +753,7 @@ play = function () {
 };
 
 document.addEventListener('visibilitychange', () => {
+  if (!matchMedia('(pointer: coarse)').matches) return; // Computer: YouTube läuft einfach weiter
   if (!document.hidden || !ytOn || !fallback.length || Date.now() - wasPlaying > 1500) return;
   queue = [...fallback]; pos = 0;
   const f = queue[0];
