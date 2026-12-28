@@ -947,6 +947,57 @@ render = function () {
   });
   $('#list').append(box);
 };
+
+/* ---------- Besserer Import ---------- */
+const TYPES = { mp3: 'audio/mpeg', m4a: 'audio/mp4', m4b: 'audio/mp4', aac: 'audio/aac', mp4: 'audio/mp4', mov: 'audio/mp4', wav: 'audio/wav', flac: 'audio/flac',
+  aif: 'audio/aiff', aiff: 'audio/aiff', caf: 'audio/x-caf', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg; codecs=opus', webm: 'audio/webm' };
+
+const tagLib = () => new Promise(ok => {
+  if (window.jsmediatags) return ok();
+  const s = el('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js';
+  s.onload = s.onerror = ok;
+  document.head.append(s);
+});
+const readTags = file => new Promise(ok => {
+  if (!window.jsmediatags) return ok({});
+  const timer = setTimeout(() => ok({}), 4000);
+  const done = tags => { clearTimeout(timer); ok(tags); };
+  window.jsmediatags.read(file, { onSuccess: r => done(r.tags), onError: () => done({}) });
+});
+
+importFiles = async function (files) {
+  const all = [...files], failed = [];
+  let added = 0, double = 0;
+  await tagLib();
+  for (const [i, f] of all.entries()) {
+    say(`Importiere ${i + 1} von ${all.length}: ${f.name}`);
+    const ext = f.name.split('.').pop().toLowerCase();
+    const type = TYPES[ext];
+    if (!type || !audio.canPlayType(type)) { failed.push(f.name); continue; }
+    if (songs.some(s => s.file === f.name && s.blob?.size === f.size)) { double++; continue; }
+    try {
+      const tags = await readTags(f);
+      const name = f.name.replace(/\.[^.]+$/, ''), [a, ...rest] = name.split(' - ');
+      let image = '';
+      if (tags.picture && tags.picture.data.length < 2e6)
+        image = await toData(new Blob([new Uint8Array(tags.picture.data)], { type: tags.picture.format }));
+      const song = { id: crypto.randomUUID(), file: f.name, image,
+        title: tags.title || rest.join(' - ') || name,
+        artist: tags.artist || (rest.length ? a : 'Unbekannt'),
+        blob: f.slice(0, f.size, type) };
+      await save('songs', song); songs.push(song); added++;
+    } catch { failed.push(f.name); }
+  }
+  render();
+  say([`${added} importiert`, double && `${double} schon vorhanden`, failed.length && `nicht möglich: ${failed.join(', ')}`].filter(Boolean).join(' · '));
+};
+
+const renderImport = render;
+render = function () {
+  renderImport();
+  document.querySelector('#tools input[type=file]')?.removeAttribute('accept');
+};
 </script>
 <script>
 const q1 = s => document.querySelector(s);
