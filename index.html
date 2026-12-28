@@ -764,6 +764,169 @@ document.addEventListener('visibilitychange', () => {
   $('#disc').style.backgroundImage = f.image ? `url("${f.image}")` : '';
   updateLockScreen();
 });
+
+/* ---------- Favoriten und Warteschlange ---------- */
+let upNext = [];
+const favList = () => lists.find(l => l.name === 'Favoriten');
+const isFav = s => !!favList()?.songs.some(e => eid(e) === s.id);
+async function toggleFav(s) {
+  let l = favList();
+  if (!l) { l = { id: crypto.randomUUID(), name: 'Favoriten', songs: [] }; lists.unshift(l); }
+  const { id, title, artist, image, stream, source } = s;
+  if (isFav(s)) l.songs = l.songs.filter(e => eid(e) !== id);
+  else l.songs.push(s.blob ? id : { id, title, artist, image, stream, source, yt: s.yt });
+  await saveList(l);
+  showHeart();
+}
+
+const sheet = el('div');
+sheet.hidden = true;
+sheet.style.cssText = 'position:fixed;z-index:8;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));max-width:584px;max-height:70vh;overflow:auto;margin:auto;padding:14px 16px;border-radius:26px;background:#241f30f5;border:1px solid #ffffff1f;box-shadow:0 -10px 50px #000c';
+document.body.append(sheet);
+const item = (text, action) => {
+  const b = el('button', text, action);
+  b.style.cssText = 'display:block;width:100%;text-align:left;padding:12px 4px;border-bottom:1px solid #ffffff14;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  return b;
+};
+function openSheet(title, entries) {
+  const head = el('b', title);
+  sheet.replaceChildren(head, ...entries, item('Schließen', () => sheet.hidden = true));
+  sheet.hidden = false;
+}
+function songMenu(s) {
+  openSheet(s.title, [
+    item('Als Nächstes spielen', () => { sheet.hidden = true; if (!queue.length) return start([s], s); upNext.unshift(s); say('Kommt als Nächstes.'); }),
+    item('Ans Ende der Warteschlange', () => { sheet.hidden = true; if (!queue.length) return start([s], s); upNext.push(s); say('Eingereiht.'); }),
+    item('Zu Playlist hinzufügen', () => { sheet.hidden = true; addToList(s); })
+  ]);
+}
+function playNow(s) { queue.splice(pos + 1, 0, s); pos++; play(); }
+function showQueue() {
+  const own = upNext.map((s, i) => item(`▶ ${s.title}`, () => { upNext.splice(i, 1); sheet.hidden = true; playNow(s); }));
+  const later = shuffle ? [] : queue.slice(pos + 1, pos + 16).map((s, i) => item(s.title, () => { pos += i + 1; sheet.hidden = true; play(); }));
+  const entries = [...own, ...later];
+  if (own.length) entries.push(item('Eingereihte Songs leeren', () => { upNext = []; showQueue(); }));
+  openSheet(entries.length ? 'Als Nächstes' : shuffle ? 'Zufall ist an' : 'Die Warteschlange ist leer', entries);
+}
+
+const stepBefore = step;
+step = function (d) {
+  if (d > 0 && upNext.length) return playNow(upNext.shift());
+  stepBefore(d);
+};
+
+const heart = el('button', '♡', async () => { const s = queue[pos]; if (s && db) await toggleFav(s); });
+heart.style.cssText = 'grid-area:3/4;font-size:1.35rem';
+heart.setAttribute('aria-label', 'Favorit');
+const queueButton = el('button', 'Als Nächstes', showQueue);
+queueButton.style.cssText = 'grid-area:3/2;font-size:.75rem;font-weight:700';
+$('#controls').append(queueButton, heart);
+function showHeart() {
+  const on = !!queue[pos] && isFav(queue[pos]);
+  heart.textContent = on ? '♥' : '♡';
+  heart.style.color = on ? '#ff5478' : '';
+}
+
+const playWithHeart = play;
+play = function () { playWithHeart(); showHeart(); };
+
+const rowBefore = row;
+row = function (song, from, buttons) {
+  const li = rowBefore(song, from, buttons);
+  const more = buttons.find(b => b.textContent === '+');
+  if (more) { more.textContent = '⋯'; more.onclick = () => songMenu(song); }
+  const fav = el('button', isFav(song) ? '♥' : '♡', async () => {
+    await toggleFav(song);
+    fav.textContent = isFav(song) ? '♥' : '♡';
+    fav.style.color = isFav(song) ? '#ff5478' : '';
+    if (openList?.name === 'Favoriten') render();
+  });
+  fav.style.cssText = 'font-size:1.15rem';
+  if (isFav(song)) fav.style.color = '#ff5478';
+  fav.setAttribute('aria-label', 'Favorit');
+  li.insertBefore(fav, more || null);
+  return li;
+};
+
+/* ---------- Mehr Musik zum Speichern ---------- */
+let page = 0, lastTerm = '', onlyOffline = false;
+
+jamendo = async term => {
+  const p = new URLSearchParams({ client_id: CLIENT_ID, format: 'json', limit: 100, offset: page * 100, search: term, include: 'licenses', audioformat: 'mp32' });
+  const data = await json('https://api.jamendo.com/v3.0/tracks/?' + p);
+  return data.results.map(t => ({
+    id: 'j' + t.id, title: t.name, artist: t.artist_name, image: t.image || t.album_image, source: 'Jamendo',
+    stream: t.audio, download: t.audiodownload_allowed ? t.audiodownload : '', license: t.license_ccurl
+  }));
+};
+
+audius = async term => {
+  const base = 'https://api.audius.co/v1/tracks/';
+  const data = await json(`${base}search?app_name=Plattenfach&limit=50&offset=${page * 50}&query=${encodeURIComponent(term)}`);
+  return data.data.map(t => ({
+    id: 'a' + t.id, title: t.title, artist: t.user.name, image: t.artwork?.['480x480'] || '', source: 'Audius',
+    stream: `${base}${t.id}/stream?app_name=Plattenfach`,
+    download: t.is_downloadable ? `${base}${t.id}/download?app_name=Plattenfach` : ''
+  }));
+};
+
+/* Internet Archive: freie Netlabel-Alben und Konzertmitschnitte */
+async function archive(term) {
+  const p = new URLSearchParams({ q: `(${term.replace(/[^\p{L}\p{N} ]/gu, ' ')}) AND mediatype:audio AND (collection:netlabels OR collection:etree)`, rows: 10, page: page + 1, output: 'json' });
+  p.append('fl[]', 'identifier');
+  const data = await json('https://archive.org/advancedsearch.php?' + p);
+  const albums = await Promise.allSettled(data.response.docs.map(async ({ identifier: id }) => {
+    const m = await json('https://archive.org/metadata/' + id);
+    const artist = [m.metadata.creator || 'Internet Archive'].flat()[0];
+    return m.files.filter(f => f.format === 'VBR MP3').slice(0, 8).map(f => {
+      const path = `${id}/${f.name.split('/').map(encodeURIComponent).join('/')}`;
+      return {
+        id: `r${id}/${f.name}`, title: f.title || f.name, artist, source: 'Archive',
+        image: 'https://archive.org/services/img/' + id, license: m.metadata.licenseurl || '',
+        stream: 'https://archive.org/download/' + path, download: 'https://archive.org/cors/' + path
+      };
+    });
+  }));
+  return albums.flatMap(a => a.value || []);
+}
+
+search = async function (more) {
+  const term = more === true ? lastTerm : $('#q').value.trim();
+  if (!term) return;
+  page = more === true ? page + 1 : 0;
+  lastTerm = term;
+  say('Suche läuft …');
+  const sources = [jamendo(term), audius(term), archive(term)];
+  if (more !== true) sources.unshift(youtube(term));
+  const answers = await Promise.allSettled(sources);
+  const rank = s => s.download ? 3 : s.yt ? 1 : 2;
+  const found = new Map((more === true ? results : []).map(s => [key(s), s]));
+  const before = found.size;
+  for (const a of answers)
+    for (const s of a.value || [])
+      if (!found.has(key(s)) || rank(s) > rank(found.get(key(s)))) found.set(key(s), s);
+  results = [...found.values()];
+  if (tab !== 'search') return;
+  const y = scrollY;
+  render();
+  if (more === true) scrollTo(0, y);
+  if (answers.some(a => a.status === 'rejected')) say('Eine Quelle ist gerade nicht erreichbar.');
+  else if (found.size === before) say('Keine weiteren Treffer.');
+};
+
+const renderAll = render;
+render = function () {
+  const all = results;
+  if (tab === 'search' && onlyOffline) results = all.filter(s => s.download);
+  renderAll();
+  results = all;
+  if (tab !== 'search') return;
+  $('#tools').append(el('button', onlyOffline ? 'Nur offline: an' : 'Nur offline: aus', () => { onlyOffline = !onlyOffline; render(); }));
+  if (!all.length) return;
+  const more = el('button', 'Mehr laden', () => search(true));
+  more.style.cssText = 'display:block;margin:16px auto;padding:12px 26px;border-radius:22px;background:#ffffff14;font-weight:600';
+  $('#list').append(more);
+};
 </script>
 <script>
 const q1 = s => document.querySelector(s);
