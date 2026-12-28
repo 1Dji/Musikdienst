@@ -740,31 +740,8 @@ play = function () {
   chapters = [];
   if (!s?.yt) return;
   loadChapters(s.yt);
-  const saved = songs.filter(x => x.blob);
-  fallback = saved.length ? saved : [...queue, ...results].filter(x => !x.yt && x.stream);
-  if (!fallback.length) return;
-  // Ersatzsong schon beim Antippen bereitlegen, damit das Handy ihn später eher startet
-  const f = fallback[0];
-  if (url) URL.revokeObjectURL(url);
-  url = f.blob ? URL.createObjectURL(f.blob) : null;
-  audio.src = url || f.stream;
-  audio.muted = true;
-  audio.play().then(() => { if (ytOn) audio.pause(); audio.muted = false; }).catch(() => audio.muted = false);
 };
 
-document.addEventListener('visibilitychange', () => {
-  if (!matchMedia('(pointer: coarse)').matches) return; // Computer: YouTube läuft einfach weiter
-  if (!document.hidden || !ytOn || !fallback.length || Date.now() - wasPlaying > 1500) return;
-  queue = [...fallback]; pos = 0;
-  const f = queue[0];
-  stopYt();
-  audio.muted = false;
-  audio.play().catch(() => {});
-  $('#title').textContent = f.title;
-  $('#artist').textContent = f.artist;
-  $('#disc').style.backgroundImage = f.image ? `url("${f.image}")` : '';
-  updateLockScreen();
-});
 
 /* ---------- Favoriten und Warteschlange ---------- */
 let upNext = [];
@@ -927,6 +904,48 @@ render = function () {
   const more = el('button', 'Mehr laden', () => search(true));
   more.style.cssText = 'display:block;margin:16px auto;padding:12px 26px;border-radius:22px;background:#ffffff14;font-weight:600';
   $('#list').append(more);
+};
+
+/* ---------- Quellen mischen, Doppelte entfernen, weitere Seiten ---------- */
+document.head.append(el('style', 'li>button[data-s="⋯"]{font-size:19px}'));
+const norm = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function tidy(all) {
+  const free = all.filter(s => !s.yt);
+  const videos = all.filter(s => s.yt).filter(v => {
+    const text = norm(v.title + v.artist);
+    return !free.some(f => norm(f.title).length > 3 && norm(f.artist).length > 3 && text.includes(norm(f.title)) && text.includes(norm(f.artist)));
+  });
+  const groups = [videos, ...['Jamendo', 'Audius', 'Archive'].map(n => free.filter(s => s.source === n))];
+  const mixed = [];
+  for (let i = 0; i < Math.max(...groups.map(g => g.length)); i++)
+    for (const g of groups) if (g[i]) mixed.push(g[i]);
+  return mixed;
+}
+
+const searchSources = search;
+search = async function (more) {
+  await searchSources(more);
+  if (tab !== 'search' || !results.length) return;
+  const count = n => results.filter(s => s.source === n).length;
+  say(['YouTube', 'Jamendo', 'Audius', 'Archive'].map(n => `${n} ${count(n)}`).join(' · '));
+};
+
+const renderPlain = render;
+render = function () {
+  if (tab === 'search') results = tidy(results);
+  renderPlain();
+  const q = encodeURIComponent($('#q').value.trim());
+  if (tab !== 'search' || !q) return;
+  const box = el('li');
+  box.style.cssText = 'flex-wrap:wrap;gap:8px;justify-content:center;padding:14px 0';
+  box.append(el('b', 'Kostenlos dort laden, dann unter „Meine Musik“ importieren:'));
+  [['Bandcamp', 'https://bandcamp.com/search?q='], ['Free Music Archive', 'https://freemusicarchive.org/search?quicksearch='], ['ccMixter', 'https://dig.ccmixter.org/search?searchp=']].forEach(([name, address]) => {
+    const a = el('a', name);
+    a.href = address + q; a.target = '_blank'; a.rel = 'noopener';
+    a.style.cssText = 'width:auto;letter-spacing:normal;text-transform:none;font-size:.85rem;padding:8px 14px;border-radius:18px;background:#ffffff14;color:#fff';
+    box.append(a);
+  });
+  $('#list').append(box);
 };
 </script>
 <script>
